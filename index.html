@@ -10,44 +10,52 @@ button{font:inherit;border:0;border-radius:14px;padding:16px 0;background:var(--
 button.on,#c{background:var(--on);color:#fff}
 #c{width:100%}
 #s{position:fixed;left:16px;right:16px;bottom:20px;background:#c6284a;color:#fff;font-size:22px}
+input{width:100%;margin:8px 0 16px}#h{width:100%}
 </style></head><body>
 <button id="c">连接玩具</button>
 <p id="m">请先关掉官方 App</p>
-<h3>震动强度</h3><div class="g" id="v"></div>
-<h3>花样模式</h3><div class="g" id="p"></div>
+<h3>振动模式</h3><label>强度 <span id="vn">1</span><input type="range" id="vr" min="1" max="10" value="1"></label><div class="g" id="v"></div>
+<h3>吮吸模式</h3><label>强度 <span id="kn">1</span><input type="range" id="kr" min="1" max="10" value="1"></label><div class="g" id="k"></div>
+<h3>加热</h3><button id="h">打开加热</button>
 <button id="s">停止</button>
 <script>
 const $=i=>document.getElementById(i);
 const uuid=n=>`0000${n}-0000-1000-8000-00805f9b34fb`;
 let ch,queue=Promise.resolve();
 const say=t=>$('m').textContent=t;
-const mark=b=>{document.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));b&&b.classList.add('on')};
+const hx=n=>n.toString(16).padStart(2,'0');
+let heat=false,timer;
 function send(hex){
   const data=Uint8Array.from(hex.match(/../g),h=>parseInt(h,16));
   const job=queue.then(()=>{if(!ch)throw Error('还没连接');return ch.writeValueWithoutResponse?ch.writeValueWithoutResponse(data):ch.writeValue(data)});
   queue=job.catch(()=>{});
   return job;
 }
-async function run(hexes,b){
-  try{for(const h of hexes)await send(h);mark(b);say(b?'已发送':'已发送停止指令')}
-  catch(e){say('发送失败：'+e.message+'。需要停止就长按电源键')}
+async function run(hexes,ok){
+  try{for(const h of hexes)await send(h);ok&&ok();return true}
+  catch(e){say('发送失败：'+e.message+'。需要停止就长按电源键');return false}
 }
 $('c').onclick=async()=>{
   try{
     const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[uuid('ffe0')]});
-    d.addEventListener('gattserverdisconnected',()=>{ch=null;mark();say('已断开。玩具还在动就长按电源键')});
+    d.addEventListener('gattserverdisconnected',()=>{ch=null;reset();say('已断开。玩具还在动就长按电源键')});
     const g=await d.gatt.connect();
     ch=await(await g.getPrimaryService(uuid('ffe0'))).getCharacteristic(uuid('ffe1'));
     say('已连接 '+d.name);
   }catch(e){say('连接失败：'+e.message)}
 };
-function keys(id,n,label,cmd){
-  for(let i=1;i<=n;i++){
-    const b=document.createElement('button');
-    b.textContent=label+i;b.onclick=()=>run([cmd('0'+i)],b);$(id).append(b);
-  }
+const sel={v:0,k:0};
+function motor(id,code,n,name){
+  const apply=()=>{if(!sel[id])return say('先点一个'+name+'模式');const l=+$(id+'r').value;
+    run(['55'+code+'0000'+hx(sel[id])+hx(l)+'00'],()=>{[...$(id).children].forEach((x,i)=>x.classList.toggle('on',i+1===sel[id]));say(name+'模式'+sel[id]+'，强度'+l)})};
+  for(let i=1;i<=n;i++){const b=document.createElement('button');b.textContent='模式'+i;b.onclick=()=>{sel[id]=i;apply()};$(id).append(b)}
+  $(id+'r').oninput=e=>$(id+'n').textContent=e.target.value;
+  $(id+'r').onchange=()=>sel[id]&&apply();
 }
-keys('v',6,'档',x=>'55040000'+x+'ffaa');
-keys('p',7,'式',x=>'55030000'+x+'05');
-$('s').onclick=()=>run(['550400000000aa','550303000000']);
+motor('v','03',9,'振动');motor('k','09',8,'吮吸');
+function showHeat(on){heat=on;clearTimeout(timer);$('h').textContent=on?'关闭加热':'打开加热';$('h').classList.toggle('on',on);
+  if(on)timer=setTimeout(()=>run(['55050000000000'],()=>showHeat(false)),600000)}
+$('h').onclick=()=>run([heat?'55050000000000':'55050137000000'],()=>{showHeat(!heat);say(heat?'加热已开':'加热已关')});
+function reset(){sel.v=sel.k=0;document.querySelectorAll('.g .on').forEach(x=>x.classList.remove('on'));showHeat(false)}
+$('s').onclick=()=>run(['55030000000000','55090000000000','550400000000aa','55050000000000'],()=>{reset();say('已发送停止指令')});
 </script></body></html>
