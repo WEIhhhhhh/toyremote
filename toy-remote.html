@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小遥控器</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3effa;--fg:#251b3d;--key:#fff;--on:#6c3fd1}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1630;--fg:#eee8fb;--key:#31264d;--on:#8d63e8}}
+body{margin:0;padding:20px 16px 110px;background:var(--bg);color:var(--fg);font:17px -apple-system,sans-serif}
+button{font:inherit;border:0;border-radius:14px;padding:16px 0;background:var(--key);color:var(--fg)}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+button.on,#c{background:var(--on);color:#fff}
+#c{width:100%}
+#s{position:fixed;left:16px;right:16px;bottom:20px;background:#c6284a;color:#fff;font-size:22px}
+</style></head><body>
+<button id="c">连接玩具</button>
+<p id="m">请先关掉官方 App</p>
+<h3>震动强度</h3><div class="g" id="v"></div>
+<h3>花样模式</h3><div class="g" id="p"></div>
+<button id="s">停止</button>
+<script>
+const $=i=>document.getElementById(i);
+const uuid=n=>`0000${n}-0000-1000-8000-00805f9b34fb`;
+let ch,queue=Promise.resolve();
+const say=t=>$('m').textContent=t;
+const mark=b=>{document.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));b&&b.classList.add('on')};
+function send(hex){
+  const data=Uint8Array.from(hex.match(/../g),h=>parseInt(h,16));
+  const job=queue.then(()=>{if(!ch)throw Error('还没连接');return ch.writeValueWithoutResponse?ch.writeValueWithoutResponse(data):ch.writeValue(data)});
+  queue=job.catch(()=>{});
+  return job;
+}
+async function run(hexes,b){
+  try{for(const h of hexes)await send(h);mark(b);say(b?'已发送':'已发送停止指令')}
+  catch(e){say('发送失败：'+e.message+'。需要停止就长按电源键')}
+}
+$('c').onclick=async()=>{
+  try{
+    const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[uuid('ffe0')]});
+    d.addEventListener('gattserverdisconnected',()=>{ch=null;mark();say('已断开。玩具还在动就长按电源键')});
+    const g=await d.gatt.connect();
+    ch=await(await g.getPrimaryService(uuid('ffe0'))).getCharacteristic(uuid('ffe1'));
+    say('已连接 '+d.name);
+  }catch(e){say('连接失败：'+e.message)}
+};
+function keys(id,n,label,cmd){
+  for(let i=1;i<=n;i++){
+    const b=document.createElement('button');
+    b.textContent=label+i;b.onclick=()=>run([cmd('0'+i)],b);$(id).append(b);
+  }
+}
+keys('v',6,'档',x=>'55040000'+x+'ffaa');
+keys('p',7,'式',x=>'55030000'+x+'05');
+$('s').onclick=()=>run(['550400000000aa','550303000000']);
+</script></body></html>
